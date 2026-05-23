@@ -1,0 +1,35 @@
+id: 31221102-aaaa-4321-9999-aafe5c220404
+name: Aona — High-risk AI activity outside business hours
+description: |
+  BLOCK or WARN event with data_security_risk > 0.7 occurring between
+  22:00 and 06:00 UTC (adjust to your timezone). After-hours risk activity
+  on AI tools deserves a closer look — often correlates with malicious
+  intent or compromised credentials.
+severity: Medium
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+tactics:
+  - Exfiltration
+query: |
+  Aona
+  | where EventTime > ago(15m)
+  | where Disposition in ("BLOCK", "WARN")
+  | where DataSecurityRisk > 0.7
+  | extend HourUtc = hourofday(EventTime)
+  | where HourUtc >= 22 or HourUtc <= 6
+  | project TimeGenerated, ActorUserId, TargetAppName, Disposition,
+            DataSecurityRisk, HourUtc, EventOriginalUid
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: ActorUserId
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: TargetAppName
+incidentConfiguration:
+  createIncident: true

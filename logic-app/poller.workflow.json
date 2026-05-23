@@ -1,0 +1,107 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "type": "Object",
+      "defaultValue": {}
+    },
+    "aonaApiBaseUrl": {
+      "type": "String",
+      "defaultValue": "https://api.aona.ai"
+    },
+    "aonaApiKey": {
+      "type": "SecureString"
+    },
+    "logAnalyticsLogType": {
+      "type": "String",
+      "defaultValue": "AonaEvents"
+    }
+  },
+  "triggers": {
+    "Every_5_minutes": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Minute",
+        "interval": 5
+      }
+    }
+  },
+  "actions": {
+    "Compute_since": {
+      "type": "Compose",
+      "inputs": "@addMinutes(utcNow(), -10)",
+      "runAfter": {}
+    },
+    "Get_events_from_Aona": {
+      "type": "Http",
+      "inputs": {
+        "method": "GET",
+        "uri": "@{parameters('aonaApiBaseUrl')}/v1/events",
+        "queries": {
+          "since": "@{outputs('Compute_since')}",
+          "limit": "1000"
+        },
+        "headers": {
+          "X-Api-Key": "@parameters('aonaApiKey')",
+          "Accept": "application/json"
+        },
+        "retryPolicy": {
+          "type": "exponential",
+          "count": 3,
+          "interval": "PT30S"
+        }
+      },
+      "runAfter": {
+        "Compute_since": ["Succeeded"]
+      }
+    },
+    "Flatten_and_send_each_event": {
+      "type": "Foreach",
+      "foreach": "@body('Get_events_from_Aona')['data']",
+      "actions": {
+        "Send_to_Log_Analytics": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azureloganalyticsdatacollector']['connectionId']"
+              }
+            },
+            "method": "post",
+            "path": "/api/logs",
+            "queries": {
+              "time-generated-field": "EventTime"
+            },
+            "headers": {
+              "Log-Type": "@parameters('logAnalyticsLogType')"
+            },
+            "body": {
+              "EventOriginalUid": "@items('Flatten_and_send_each_event')?['id']",
+              "EventVersion": "@items('Flatten_and_send_each_event')?['version']",
+              "EventTime": "@items('Flatten_and_send_each_event')?['time']",
+              "EventType": "AppActivity",
+              "EventSubType": "@items('Flatten_and_send_each_event')?['type_name']",
+              "Disposition": "@items('Flatten_and_send_each_event')?['disposition']",
+              "EventResult": "@if(equals(items('Flatten_and_send_each_event')?['disposition'],'BLOCK'),'Failure',if(or(equals(items('Flatten_and_send_each_event')?['disposition'],'WARN'),equals(items('Flatten_and_send_each_event')?['disposition'],'FLAG')),'Partial','Success'))",
+              "EventSeverity": "@if(equals(items('Flatten_and_send_each_event')?['disposition'],'BLOCK'),'High',if(equals(items('Flatten_and_send_each_event')?['disposition'],'FLAG'),'Medium',if(equals(items('Flatten_and_send_each_event')?['disposition'],'WARN'),'Medium',if(equals(items('Flatten_and_send_each_event')?['disposition'],'AUTO_REDACT'),'Low','Informational'))))",
+              "ActorUserId": "@items('Flatten_and_send_each_event')?['actor']?['user']?['uid']",
+              "TargetAppName": "@items('Flatten_and_send_each_event')?['app']?['name']",
+              "TargetAppId": "@items('Flatten_and_send_each_event')?['app']?['uid']",
+              "SrcOrgId": "@items('Flatten_and_send_each_event')?['metadata']?['tenant_uid']",
+              "ProductName": "@items('Flatten_and_send_each_event')?['metadata']?['product']?['name']",
+              "ClassUid": "@items('Flatten_and_send_each_event')?['class_uid']",
+              "CategoryName": "@items('Flatten_and_send_each_event')?['category_name']",
+              "ActivityName": "@items('Flatten_and_send_each_event')?['activity_name']",
+              "Enrichments": "@items('Flatten_and_send_each_event')?['enrichments']"
+            }
+          }
+        }
+      },
+      "runAfter": {
+        "Get_events_from_Aona": ["Succeeded"]
+      }
+    }
+  },
+  "outputs": {}
+}

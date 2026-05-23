@@ -1,0 +1,52 @@
+// Aona — saved function for normalised event queries.
+//
+// Usage in Sentinel / Log Analytics:
+//   Aona | where EventSeverity == "High"
+//   Aona | summarize count() by TargetAppName, EventSeverity
+//
+// Source: AonaEvents_CL  (populated by the aona-events-poller Logic App)
+
+let DeriveSeverity = (disposition: string, riskSec: real) {
+  case(
+    disposition == "BLOCK",                              "High",
+    disposition == "FLAG",                               "Medium",
+    disposition == "WARN" and riskSec > 0.7,             "Medium",
+    disposition == "WARN",                               "Low",
+    disposition == "AUTO_REDACT",                        "Low",
+                                                          "Informational"
+  )
+};
+AonaEvents_CL
+| extend
+    EventOriginalUid     = tostring(EventOriginalUid_g),
+    EventTime            = todatetime(EventTime_t),
+    EventSubType         = tostring(EventSubType_s),
+    Disposition          = tostring(Disposition_s),
+    EventResult          = tostring(EventResult_s),
+    ActorUserId          = tostring(ActorUserId_g),
+    TargetAppName        = tostring(TargetAppName_s),
+    TargetAppId          = tostring(TargetAppId_g),
+    SrcOrgId             = tostring(SrcOrgId_g),
+    PolicyId             = tostring(parse_json(tostring(Enrichments_s))[2].value),
+    DataSecurityRisk     = todouble(parse_json(tostring(Enrichments_s))[0].value),
+    DataPrivacyRisk      = todouble(parse_json(tostring(Enrichments_s))[1].value),
+    ChatId               = tostring(parse_json(tostring(Enrichments_s))[4].value)
+| extend EventSeverity = DeriveSeverity(Disposition, DataSecurityRisk)
+| project
+    TimeGenerated,
+    EventTime,
+    EventOriginalUid,
+    EventSubType,
+    Disposition,
+    EventResult,
+    EventSeverity,
+    ActorUserId,
+    TargetAppName,
+    TargetAppId,
+    SrcOrgId,
+    PolicyId,
+    DataSecurityRisk,
+    DataPrivacyRisk,
+    ChatId
+| where isnotempty(EventOriginalUid)
+| summarize arg_max(TimeGenerated, *) by EventOriginalUid   // dedupe across overlapping polls

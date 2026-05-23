@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "0.1.0",
+  "metadata": {
+    "description": "Push-mode receiver — stub. See README.md for the architecture sketch."
+  },
+  "parameters": {
+    "workspaceName": { "type": "string" },
+    "aonaWebhookSecret": {
+      "type": "securestring",
+      "metadata": { "description": "HMAC secret shared with the Aona webhook endpoint." }
+    }
+  },
+  "resources": [],
+  "outputs": {
+    "note": {
+      "type": "string",
+      "value": "This template is a stub. DCE + DCR + Logic App receiver wiring is pending — see issues."
+    }
+  }
+}

@@ -1,0 +1,36 @@
+id: 7a04bc00-aa37-4b22-9d35-c4f2c7c4ac03
+name: Aona — Shadow AI tool discovered
+description: |
+  An AI tool appeared in Aona's discovery feed that has not been seen in the
+  last 30 days. New shadow-AI usage that needs governance triage — is it
+  approved? Does it need a policy?
+severity: Medium
+queryFrequency: 1h
+queryPeriod: 30d
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+tactics:
+  - InitialAccess
+query: |
+  let Window = 1h;
+  let History = 30d;
+  let recent =
+    Aona
+    | where EventTime > ago(Window)
+    | where EventSubType == "discovery"
+    | summarize FirstSeen=min(TimeGenerated) by TargetAppName, TargetAppId, SrcOrgId;
+  let known =
+    Aona
+    | where EventTime between (ago(History) .. ago(Window))
+    | where EventSubType == "discovery"
+    | summarize by TargetAppName, TargetAppId, SrcOrgId;
+  recent
+  | join kind=leftanti known on TargetAppName, SrcOrgId
+entityMappings:
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: TargetAppName
+incidentConfiguration:
+  createIncident: true

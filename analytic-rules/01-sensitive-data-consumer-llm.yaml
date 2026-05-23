@@ -1,0 +1,43 @@
+id: 5f1f7f01-2b81-4f5d-9c1c-9f7e0a01a01a
+name: Aona — Sensitive data sent to consumer LLM (BLOCK)
+description: |
+  Triggered when Aona blocks an employee from sending sensitive data to a
+  consumer-tier AI tool (ChatGPT, Claude, Gemini, Copilot consumer). The
+  block already happened — this incident exists for SOC investigation and
+  user-coaching follow-up.
+severity: High
+queryFrequency: 5m
+queryPeriod: 5m
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+requiredDataConnectors: []
+tactics:
+  - Exfiltration
+relevantTechniques:
+  - T1567   # Exfiltration Over Web Service
+query: |
+  Aona
+  | where EventTime > ago(5m)
+  | where Disposition == "BLOCK"
+  | where TargetAppName in ("ChatGPT", "Claude", "Gemini", "Copilot")
+  | project TimeGenerated, EventOriginalUid, ActorUserId, TargetAppName,
+            DataSecurityRisk, DataPrivacyRisk, PolicyId, ChatId
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: ActorUserId
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: TargetAppName
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT1H
+    matchingMethod: Selected
+    groupByEntities:
+      - Account

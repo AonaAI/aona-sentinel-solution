@@ -1,0 +1,35 @@
+id: 99aabbcc-1234-4567-89ab-cdef00000505
+name: Aona — Source code exfiltration suspected
+description: |
+  Aona flagged or blocked content classified as source code being sent to
+  an AI tool. Worth investigating whether the user has permission to use
+  that tool for that codebase.
+severity: High
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+tactics:
+  - Exfiltration
+  - Collection
+query: |
+  Aona
+  | where EventTime > ago(10m)
+  | where Disposition in ("BLOCK", "FLAG")
+  | where EventSeverity == "High"
+  // Source-code policies tend to use specific policy_ids. Customers can
+  // narrow this to their own source_code policy IDs via watchlist join.
+  | project TimeGenerated, ActorUserId, TargetAppName, PolicyId,
+            DataSecurityRisk, EventOriginalUid, ChatId
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: ActorUserId
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: Name
+        columnName: TargetAppName
+incidentConfiguration:
+  createIncident: true

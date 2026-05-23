@@ -1,0 +1,110 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Aona — Workforce AI Security\n\nLive Aona events flowing into Sentinel via the **aona-events-poller** Logic App.  \nSource table: `AonaEvents_CL` — populated by polling Aona's OCSF-aligned `/v1/events` API every 5 minutes."
+      },
+      "name": "header"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Total events ingested"
+      },
+      "name": "h2-count"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AonaEvents_CL\n| summarize TotalEvents=count(), DistinctEvents=dcount(EventOriginalUid_g)",
+        "size": 4,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "TotalEvents",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "DistinctEvents",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            }
+          },
+          "showBorder": true
+        }
+      },
+      "name": "tile-count"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Events over time"
+      },
+      "name": "h2-time"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AonaEvents_CL\n| summarize Events=count() by bin(TimeGenerated, 30s), EventSubType_s\n| render timechart",
+        "size": 0,
+        "timeContext": {
+          "durationMs": 3600000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "chart-time"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## By disposition"
+      },
+      "name": "h2-disp"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AonaEvents_CL\n| summarize Events=count() by Disposition_s",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "piechart"
+      },
+      "name": "pie-disp"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Latest events"
+      },
+      "name": "h2-table"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AonaEvents_CL\n| order by TimeGenerated desc\n| take 25\n| project TimeGenerated, EventSubType_s, Disposition_s, EventSeverity_s, ActorUserId_g, TargetAppName_s, DataSecurityRisk_d",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "gridSettings": {
+          "rowLimit": 50
+        }
+      },
+      "name": "table-events"
+    }
+  ],
+  "fallbackResourceIds": [
+    "/subscriptions/e410131b-6977-4ca9-84e9-c9950552004b/resourceGroups/rg-aona-sentinel-staging/providers/Microsoft.OperationalInsights/workspaces/aona-sentinel-poc"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

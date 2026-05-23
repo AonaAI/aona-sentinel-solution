@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "title": "Aona — Notify Teams on incident",
+    "description": "Posts an adaptive card to a Teams channel when a Sentinel incident matching an Aona analytic rule fires.",
+    "prerequisites": "A Teams channel webhook URL.",
+    "tags": ["Microsoft Sentinel", "Aona", "Teams"]
+  },
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "Aona-Notify-Teams"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "teamsWebhookUrl": {
+      "type": "securestring",
+      "metadata": {
+        "description": "Incoming webhook URL of the destination Teams channel."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "teamsWebhookUrl": {
+              "type": "SecureString",
+              "defaultValue": "[parameters('teamsWebhookUrl')]"
+            }
+          },
+          "triggers": {
+            "Microsoft_Sentinel_incident": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "body": {
+                  "callback_url": "@listCallbackUrl()"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "path": "/incident-creation"
+              }
+            }
+          },
+          "actions": {
+            "Post_to_Teams": {
+              "type": "Http",
+              "inputs": {
+                "method": "POST",
+                "uri": "@parameters('teamsWebhookUrl')",
+                "headers": {
+                  "Content-Type": "application/json"
+                },
+                "body": {
+                  "@@type": "MessageCard",
+                  "@@context": "https://schema.org/extensions",
+                  "summary": "Aona alert in Sentinel",
+                  "themeColor": "B788DD",
+                  "title": "@{triggerBody()?['object']?['properties']?['title']}",
+                  "sections": [
+                    {
+                      "activityTitle": "Severity: @{triggerBody()?['object']?['properties']?['severity']}",
+                      "facts": [
+                        {
+                          "name": "Incident",
+                          "value": "@{triggerBody()?['object']?['properties']?['incidentNumber']}"
+                        },
+                        {
+                          "name": "Description",
+                          "value": "@{triggerBody()?['object']?['properties']?['description']}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {}
+          }
+        }
+      }
+    }
+  ]
+}

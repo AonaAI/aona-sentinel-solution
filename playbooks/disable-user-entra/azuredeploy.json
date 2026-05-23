@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "title": "Aona — Revoke user sessions in Entra (opt-in)",
+    "description": "On a Sentinel incident, calls Microsoft Graph revokeSignInSessions on the user entity. Requires admin consent for User.RevokeSessions.All.",
+    "tags": ["Microsoft Sentinel", "Aona", "SOAR", "Entra"]
+  },
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "Aona-Revoke-Entra-Sessions"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "triggers": {
+            "Microsoft_Sentinel_entity_account": {
+              "type": "ApiConnectionWebhook",
+              "inputs": {
+                "body": {
+                  "callback_url": "@listCallbackUrl()"
+                },
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                  }
+                },
+                "path": "/entity/Account"
+              }
+            }
+          },
+          "actions": {
+            "Get_user_id_from_entity": {
+              "type": "Compose",
+              "inputs": "@triggerBody()?['Entity']?['Properties']?['AadUserId']"
+            },
+            "Revoke_sessions": {
+              "type": "Http",
+              "inputs": {
+                "method": "POST",
+                "uri": "https://graph.microsoft.com/v1.0/users/@{outputs('Get_user_id_from_entity')}/revokeSignInSessions",
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://graph.microsoft.com"
+                }
+              },
+              "runAfter": {
+                "Get_user_id_from_entity": ["Succeeded"]
+              }
+            }
+          }
+        },
+        "parameters": {
+          "$connections": {
+            "value": {}
+          }
+        }
+      }
+    }
+  ]
+}

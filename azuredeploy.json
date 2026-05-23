@@ -1,0 +1,218 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Aona Workforce AI Security — Microsoft Sentinel Solution (pull-based).",
+    "author": "Aona AI",
+    "version": "0.1.0"
+  },
+  "parameters": {
+    "workspaceName": {
+      "type": "string",
+      "metadata": {
+        "description": "Existing Sentinel-enabled Log Analytics workspace name."
+      }
+    },
+    "workspaceResourceGroup": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().name]",
+      "metadata": {
+        "description": "Resource group containing the Log Analytics workspace. Defaults to the deployment RG."
+      }
+    },
+    "aonaApiBaseUrl": {
+      "type": "string",
+      "defaultValue": "https://api.aona.ai",
+      "metadata": {
+        "description": "Aona API base URL. Use https://api.aona.ai for production."
+      }
+    },
+    "aonaApiKey": {
+      "type": "securestring",
+      "metadata": {
+        "description": "Aona API key with the events:read scope. Create one in the Aona admin under Integrations → Microsoft Sentinel."
+      }
+    },
+    "logTypeName": {
+      "type": "string",
+      "defaultValue": "AonaEvents",
+      "metadata": {
+        "description": "Custom log type name. Becomes the Sentinel table <name>_CL."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    }
+  },
+  "variables": {
+    "logicAppName": "aona-events-poller",
+    "logAnalyticsConnectionName": "aona-loganalytics-connection",
+    "workspaceResourceId": "[resourceId(parameters('workspaceResourceGroup'), 'Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "[variables('logAnalyticsConnectionName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "displayName": "Aona → Log Analytics",
+        "api": {
+          "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('location'), '/managedApis/azureloganalyticsdatacollector')]"
+        },
+        "parameterValues": {
+          "username": "[reference(variables('workspaceResourceId'), '2022-10-01').customerId]",
+          "password": "[listKeys(variables('workspaceResourceId'), '2022-10-01').primarySharedKey]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicAppName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', variables('logAnalyticsConnectionName'))]"
+      ],
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "aonaApiBaseUrl": {
+              "type": "String",
+              "defaultValue": "[parameters('aonaApiBaseUrl')]"
+            },
+            "aonaApiKey": {
+              "type": "SecureString"
+            },
+            "logAnalyticsLogType": {
+              "type": "String",
+              "defaultValue": "[parameters('logTypeName')]"
+            }
+          },
+          "triggers": {
+            "Every_5_minutes": {
+              "type": "Recurrence",
+              "recurrence": {
+                "frequency": "Minute",
+                "interval": 5
+              }
+            }
+          },
+          "actions": {
+            "Compute_since": {
+              "type": "Compose",
+              "inputs": "@addMinutes(utcNow(), -10)",
+              "runAfter": {}
+            },
+            "Get_events_from_Aona": {
+              "type": "Http",
+              "inputs": {
+                "method": "GET",
+                "uri": "@{parameters('aonaApiBaseUrl')}/v1/events",
+                "queries": {
+                  "since": "@{outputs('Compute_since')}",
+                  "limit": "1000"
+                },
+                "headers": {
+                  "X-Api-Key": "@parameters('aonaApiKey')",
+                  "Accept": "application/json"
+                },
+                "retryPolicy": {
+                  "type": "exponential",
+                  "count": 3,
+                  "interval": "PT30S"
+                }
+              },
+              "runAfter": {
+                "Compute_since": ["Succeeded"]
+              }
+            },
+            "Flatten_and_send_each_event": {
+              "type": "Foreach",
+              "foreach": "@body('Get_events_from_Aona')['data']",
+              "actions": {
+                "Send_to_Log_Analytics": {
+                  "type": "ApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['azureloganalyticsdatacollector']['connectionId']"
+                      }
+                    },
+                    "method": "post",
+                    "path": "/api/logs",
+                    "queries": {
+                      "time-generated-field": "EventTime"
+                    },
+                    "headers": {
+                      "Log-Type": "@parameters('logAnalyticsLogType')"
+                    },
+                    "body": {
+                      "EventOriginalUid": "@items('Flatten_and_send_each_event')?['id']",
+                      "EventVersion": "@items('Flatten_and_send_each_event')?['version']",
+                      "EventTime": "@items('Flatten_and_send_each_event')?['time']",
+                      "EventType": "AppActivity",
+                      "EventSubType": "@items('Flatten_and_send_each_event')?['type_name']",
+                      "Disposition": "@items('Flatten_and_send_each_event')?['disposition']",
+                      "EventResult": "@if(equals(items('Flatten_and_send_each_event')?['disposition'],'BLOCK'),'Failure',if(or(equals(items('Flatten_and_send_each_event')?['disposition'],'WARN'),equals(items('Flatten_and_send_each_event')?['disposition'],'FLAG')),'Partial','Success'))",
+                      "EventSeverity": "@if(equals(items('Flatten_and_send_each_event')?['disposition'],'BLOCK'),'High',if(equals(items('Flatten_and_send_each_event')?['disposition'],'FLAG'),'Medium',if(equals(items('Flatten_and_send_each_event')?['disposition'],'WARN'),'Medium',if(equals(items('Flatten_and_send_each_event')?['disposition'],'AUTO_REDACT'),'Low','Informational'))))",
+                      "ActorUserId": "@items('Flatten_and_send_each_event')?['actor']?['user']?['uid']",
+                      "TargetAppName": "@items('Flatten_and_send_each_event')?['app']?['name']",
+                      "TargetAppId": "@items('Flatten_and_send_each_event')?['app']?['uid']",
+                      "SrcOrgId": "@items('Flatten_and_send_each_event')?['metadata']?['tenant_uid']",
+                      "ProductName": "@items('Flatten_and_send_each_event')?['metadata']?['product']?['name']",
+                      "ClassUid": "@items('Flatten_and_send_each_event')?['class_uid']",
+                      "CategoryName": "@items('Flatten_and_send_each_event')?['category_name']",
+                      "ActivityName": "@items('Flatten_and_send_each_event')?['activity_name']",
+                      "Enrichments": "@items('Flatten_and_send_each_event')?['enrichments']"
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Get_events_from_Aona": ["Succeeded"]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "azureloganalyticsdatacollector": {
+                "connectionId": "[resourceId('Microsoft.Web/connections', variables('logAnalyticsConnectionName'))]",
+                "connectionName": "[variables('logAnalyticsConnectionName')]",
+                "id": "[concat('/subscriptions/', subscription().subscriptionId, '/providers/Microsoft.Web/locations/', parameters('location'), '/managedApis/azureloganalyticsdatacollector')]"
+              }
+            }
+          },
+          "aonaApiKey": {
+            "value": "[parameters('aonaApiKey')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "logicAppName": {
+      "type": "string",
+      "value": "[variables('logicAppName')]"
+    },
+    "workspaceCustomerId": {
+      "type": "string",
+      "value": "[reference(variables('workspaceResourceId'), '2022-10-01').customerId]"
+    },
+    "logTypeName": {
+      "type": "string",
+      "value": "[parameters('logTypeName')]"
+    }
+  }
+}

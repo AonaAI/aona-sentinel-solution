@@ -1,0 +1,28 @@
+id: 5566aabb-7788-99cc-dd11-eeff00000606
+name: Aona — High-confidence agent finding
+description: |
+  Aona's agent-based scanner emitted a finding with a high security or
+  privacy risk score. These are post-hoc detections (not in-flight blocks)
+  so they typically need analyst follow-up rather than auto-remediation.
+severity: Medium
+queryFrequency: 15m
+queryPeriod: 15m
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+tactics:
+  - DefenseEvasion
+query: |
+  Aona
+  | where EventTime > ago(15m)
+  | where EventSubType == "agent_finding"
+  | where DataSecurityRisk > 0.8 or DataPrivacyRisk > 0.8
+  | project TimeGenerated, ActorUserId, TargetAppName, PolicyId,
+            DataSecurityRisk, DataPrivacyRisk, EventOriginalUid
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: ActorUserId
+incidentConfiguration:
+  createIncident: true

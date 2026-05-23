@@ -1,0 +1,38 @@
+id: 8b9f2210-9333-4c11-8d61-f7bb010702a2
+name: Aona — Repeat offender (≥5 BLOCK events in 10 minutes)
+description: |
+  Same user hit Aona's BLOCK action five or more times in a 10-minute window.
+  Strong signal of either (a) a user persistently attempting to bypass policy
+  or (b) a stale guardrail catching false positives. Either way the SOC should
+  look.
+severity: Medium
+queryFrequency: 10m
+queryPeriod: 10m
+triggerOperator: gt
+triggerThreshold: 0
+status: Available
+tactics:
+  - Exfiltration
+  - DefenseEvasion
+query: |
+  Aona
+  | where EventTime > ago(10m)
+  | where Disposition == "BLOCK"
+  | summarize Hits=count(), FirstSeen=min(TimeGenerated), LastSeen=max(TimeGenerated),
+              Apps=make_set(TargetAppName)
+            by ActorUserId
+  | where Hits >= 5
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: AadUserId
+        columnName: ActorUserId
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT2H
+    matchingMethod: Selected
+    groupByEntities:
+      - Account
