@@ -7,7 +7,7 @@ violations, DLP redactions, AI-tool discoveries, and agent findings inside
 Sentinel — queryable in Log Analytics, surfaced as incidents through analytic
 rules, and visualised in a workbook.
 
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FAonaAI%2Faona-sentinel-solution%2Fmain%2Fazuredeploy.json)
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FAonaAI%2Faona-sentinel-solution%40main%2Fazuredeploy.json)
 
 ---
 
